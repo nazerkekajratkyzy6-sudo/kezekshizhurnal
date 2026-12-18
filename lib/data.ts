@@ -222,6 +222,21 @@ export async function updateStudent(
   return rows.length > 0;
 }
 
+// Добавляет ученика в конец списка класса. Номер по порядку ставится автоматически.
+export async function addStudent(classId: number, fullName: string): Promise<number | null> {
+  const rows = await query<{ id: number }>(
+    `INSERT INTO students (class_id, roster_no, import_key, full_name)
+     SELECT c.id,
+            COALESCE((SELECT max(s.roster_no) FROM students s WHERE s.class_id = c.id), 0) + 1,
+            'manual|' || c.id || '|' || (extract(epoch FROM clock_timestamp()) * 1000)::bigint || '|' || floor(random() * 1000000)::int,
+            $2::text
+       FROM classes c WHERE c.id = $1
+     RETURNING id`,
+    [classId, fullName],
+  );
+  return rows[0]?.id ?? null;
+}
+
 export async function updateClass(
   id: number,
   patch: { name?: string; teacherName?: string | null; setTeacher?: boolean; needsReview?: boolean },

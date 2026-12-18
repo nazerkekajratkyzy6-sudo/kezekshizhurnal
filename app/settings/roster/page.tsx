@@ -26,6 +26,7 @@ export default function RosterPage() {
   const [classes, setClasses] = useState<RosterClass[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [newName, setNewName] = useState<Record<number, string>>({});
 
   useEffect(() => {
     api<{ classes: RosterClass[] }>('/api/roster')
@@ -40,6 +41,21 @@ export default function RosterPage() {
     setStatus(L.saving);
     try {
       await api(path, { method, json: body });
+      setStatus(L.saved);
+    } catch {
+      setStatus(L.unsavedWarning);
+    }
+  }
+
+  async function addStudent(classId: number) {
+    const name = (newName[classId] ?? '').trim();
+    if (!name) return;
+    setStatus(L.saving);
+    try {
+      await api(`/api/roster/classes/${classId}/students`, { method: 'POST', json: { fullName: name } });
+      const r = await api<{ classes: RosterClass[] }>('/api/roster');
+      setClasses(r.classes);
+      setNewName((prev) => ({ ...prev, [classId]: '' }));
       setStatus(L.saved);
     } catch {
       setStatus(L.unsavedWarning);
@@ -151,6 +167,21 @@ export default function RosterPage() {
               </div>
             </div>
           ))}
+          <div className="field">
+            <div className="row">
+              <input
+                type="text"
+                className="grow"
+                aria-label={L.addStudent}
+                placeholder={L.addStudentPlaceholder}
+                value={newName[c.id] ?? ''}
+                onChange={(e) => setNewName((prev) => ({ ...prev, [c.id]: e.target.value }))}
+              />
+              <button type="button" className="btn btn-soft" onClick={() => addStudent(c.id)}>
+                {L.addStudent}
+              </button>
+            </div>
+          </div>
         </details>
       ))}
     </>
