@@ -5,7 +5,7 @@ import { useLang } from '../components/AppProviders';
 import { api, ApiError, createQueue, formatDay } from '@/lib/client';
 import { REASONS, type Reason } from '@/lib/config';
 import { t, type Lang } from '@/lib/i18n';
-import type { ReportModel } from '@/lib/report';
+import { spanText, type ReportModel } from '@/lib/report';
 import { whatsappUrl } from '@/lib/whatsapp';
 
 interface ClassOption {
@@ -192,13 +192,44 @@ export default function ReportsPage() {
           </p>
 
           <h2>{L.details}</h2>
+          {model.kind === 'period' ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{L.classCol}</th>
+                    <th>{L.teacherCol}</th>
+                    <th>{L.nameCol}</th>
+                    <th>{L.dateCol}</th>
+                    <th>{L.totalDaysLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {model.blocks.flatMap((b) =>
+                    b.students.map((st) => (
+                      <tr key={`${b.classId}-${st.studentId}`}>
+                        <td>{b.className}</td>
+                        <td>{b.teacher ?? L.teacherUnknown}</td>
+                        <td>{st.fullName}</td>
+                        <td>
+                          {st.spans.map((sp) => (
+                            <div key={`${sp.from}-${sp.reason}`}>{spanText(sp, L.reasons[sp.reason])}</div>
+                          ))}
+                        </td>
+                        <td>{st.totalDays}</td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>{L.classCol}</th>
                   <th>{L.nameCol}</th>
-                  {model.kind === 'period' && <th>{L.dateCol}</th>}
                   <th>{L.reasonCol}</th>
                 </tr>
               </thead>
@@ -211,7 +242,6 @@ export default function ReportsPage() {
                         {r.fullName}
                         {!r.checked && <span className="badge badge-warn">{L.uncheckedShort}</span>}
                       </td>
-                      {model.kind === 'period' && <td>{formatDay(r.day)}</td>}
                       <td>
                         {L.reasons[r.reason]}
                         {r.note ? ` — ${r.note}` : ''}
@@ -222,6 +252,7 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 

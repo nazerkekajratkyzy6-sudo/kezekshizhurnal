@@ -1,7 +1,7 @@
 import 'server-only';
 import { AlignmentType, Document, Packer, PageOrientation, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { t, type Lang } from './i18n';
-import type { ReportModel } from './report';
+import { spanText, type ReportModel } from './report';
 
 const FONT = 'Times New Roman';
 
@@ -17,6 +17,39 @@ function cell(text: string, bold = false) {
   return new TableCell({
     children: [new Paragraph({ children: [new TextRun({ text, bold, size: 22, font: FONT })] })],
   });
+}
+
+// Таблица за период: одна строка на ученика, даты отсутствия свёрнуты в периоды.
+function buildPeriodTable(model: ReportModel, L: ReturnType<typeof t>): Table {
+  const header = new TableRow({
+    tableHeader: true,
+    children: [
+      cell(L.numberCol, true),
+      cell(L.classCol, true),
+      cell(L.teacherCol, true),
+      cell(L.nameCol, true),
+      cell(L.dateCol, true),
+      cell(L.totalDaysLabel, true),
+    ],
+  });
+  const rows: TableRow[] = [header];
+  for (const block of model.blocks) {
+    block.students.forEach((st, i) => {
+      rows.push(
+        new TableRow({
+          children: [
+            cell(String(i + 1)),
+            cell(block.className),
+            cell(block.teacher ?? L.teacherUnknown),
+            cell(st.fullName),
+            cell(st.spans.map((sp) => spanText(sp, L.reasons[sp.reason])).join('; ')),
+            cell(String(st.totalDays)),
+          ],
+        }),
+      );
+    });
+  }
+  return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows });
 }
 
 // Настоящий DOCX (библиотека docx), открывается в Microsoft Word.
@@ -63,7 +96,7 @@ export async function buildReportDocx(
     });
   }
 
-  const table = new Table({
+  const table = isPeriod ? buildPeriodTable(model, L) : new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     rows: [header, ...dataRows],
   });

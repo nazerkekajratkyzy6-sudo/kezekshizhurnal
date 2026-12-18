@@ -56,6 +56,22 @@ export interface UncheckedItem {
   classId: number;
   className: string;
 }
+// Отсутствия одного ученика, сгруппированные в непрерывные периоды с одной причиной.
+export interface StudentSpan {
+  from: string;
+  to: string;
+  days: number;
+  reason: Reason;
+  notes: string[];
+  unchecked: boolean;
+}
+export interface StudentSummary {
+  studentId: number;
+  fullName: string;
+  rosterNo: number;
+  totalDays: number;
+  spans: StudentSpan[];
+}
 export interface ClassBlock {
   classId: number;
   className: string;
@@ -66,6 +82,7 @@ export interface ClassBlock {
   present: number | null;
   homeNames: string[];
   rows: ReportRow[];
+  students: StudentSummary[]; // по одной записи на ученика (для сводки за период)
 }
 export interface ReportModel {
   kind: 'day' | 'period';
@@ -86,6 +103,53 @@ export interface ReportModel {
 }
 
 const key = (classId: number, day: string) => `${classId}|${day}`;
+
+// Следующий учебный день: после пятницы — понедельник (суббота и воскресенье не считаются).
+function nextSchoolDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + (d.getUTCDay() === 5 ? 3 : 1));
+  return d.toISOString().slice(0, 10);
+}
+
+// Группирует отметки по ученику. Подряд идущие учебные дни с одной причиной сворачиваются в один период.
+export function summarizeStudents(rows: ReportRow[]): StudentSummary[] {
+  const byStudent = new Map<number, ReportRow[]>();
+  for (const r of rows) {
+    const list = byStudent.get(r.studentId) ?? [];
+    list.push(r);
+    byStudent.set(r.studentId, list);
+  }
+  const result: StudentSummary[] = [];
+  for (const [studentId, list] of byStudent) {
+    const sorted = [...list].sort((a, b) => a.day.localeCompare(b.day));
+    const spans: StudentSpan[] = [];
+    for (const r of sorted) {
+      const last = spans[spans.length - 1];
+      if (last && last.reason === r.reason && nextSchoolDay(last.to) === r.day) {
+        last.to = r.day;
+        last.days += 1;
+        last.unchecked = last.unchecked || !r.checked;
+        if (r.note && !last.notes.includes(r.note)) last.notes.push(r.note);
+      } else {
+        spans.push({ from: r.day, to: r.day, days: 1, reason: r.reason, notes: r.note ? [r.note] : [], unchecked: !r.checked });
+      }
+    }
+    result.push({ studentId, fullName: sorted[0].fullName, rosterNo: sorted[0].rosterNo, totalDays: sorted.length, spans });
+  }
+  return result.sort((a, b) => a.rosterNo - b.rosterNo);
+}
+
+// Дата без года: «14.12». Период: «14.12–17.12» или одна дата, если он из одного дня.
+export function spanDates(span: StudentSpan): string {
+  const short = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+  return span.from === span.to ? short(span.from) : `${short(span.from)}–${short(span.to)}`;
+}
+
+// Строка для одного периода: «14.12–17.12 (Болеет) [*]».
+export function spanText(span: StudentSpan, reasonLabel: string): string {
+  const notes = span.notes.length ? `, ${span.notes.join(', ')}` : '';
+  return `${spanDates(span)} (${reasonLabel}${notes})${span.unchecked ? ' [*]' : ''}`;
+}
 
 export function buildReport(input: ReportInput): ReportModel {
   const kind: 'day' | 'period' = input.from === input.to ? 'day' : 'period';
@@ -149,6 +213,7 @@ export function buildReport(input: ReportInput): ReportModel {
       present,
       homeNames: kind === 'day' && dc ? dc.homeNames : [],
       rows: classRows,
+      students: summarizeStudents(classRows),
     });
   }
 
@@ -224,6 +289,22 @@ export function renderReportText(model: ReportModel, opts: { lang: Lang; schoolN
   }
 
   lines.push(`${L.details}:`);
+  if (model.kind === 'period') {
+    for (const block of model.blocks) {
+      if (block.students.length === 0) continue;
+      lines.push('');
+      lines.push(`${block.className} (${block.teacher ?? L.teacherUnknown})`);
+      block.students.forEach((st, i) => {
+        const spans = st.spans.map((sp) => spanText(sp, L.reasons[sp.reason])).join('; ');
+        lines.push(`  ${i + 1}. ${st.fullName} — ${spans} · ${L.totalDaysLabel}: ${st.totalDays}`);
+      });
+    }
+    if (model.absentPreliminary > 0) {
+      lines.push('');
+      lines.push(`[*] ${L.uncheckedWarning}`);
+    }
+    return lines.join('\n');
+  }
   for (const block of model.blocks) {
     // В сводке за день непроверенные классы без отметок уже перечислены выше — не дублируем пустые блоки.
     if (model.kind === 'day' && !block.checked && block.rows.length === 0) continue;
